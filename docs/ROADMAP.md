@@ -44,3 +44,6 @@
 - billing
 - observability
 - self-hosted build workers
+
+## Engineering rule
+Every phase requires implementation, automated validation, documentation and a reproducible Git commit before it is considered complete.
