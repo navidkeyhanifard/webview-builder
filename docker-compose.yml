@@ -1,0 +1,27 @@
+services:
+  api:
+    image: node:22-bookworm-slim
+    container_name: webview-builder-api
+    working_dir: /app
+    command:
+      - sh
+      - -lc
+      - |
+        set -e
+        rm -rf /tmp/webview-api
+        cp -a /app/. /tmp/webview-api
+        cd /tmp/webview-api
+        npm install --omit=dev --no-package-lock --ignore-scripts
+        exec node server.js
+    environment:
+      PORT: 3000
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPO: ${GITHUB_REPO:-navidkeyhanifard/webview-builder}
+      GITHUB_WORKFLOW: ${GITHUB_WORKFLOW:-build-apk.yml}
+    volumes:
+      - ./backend:/app:ro
+    ports:
+      - "127.0.0.1:18500:3000"
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
