@@ -38,9 +38,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
-      - name: Install pinned SDK
-        run: sdkmanager "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+
+      - name: Prepare Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT" -type f -name sdkmanager | head -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37" "build-tools;36.0.0" "platform-tools"
+
       - name: Validate inputs
         env:
           CHECK_PACKAGE: ${{ env.PACKAGE_NAME }}
@@ -49,13 +58,18 @@ jobs:
           CHECK_CODE: ${{ env.VERSION_CODE }}
         run: |
           python3 - <<'PY'
-          import os, re
+          import os
           from urllib.parse import urlparse
-          assert re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(.[A-Za-z][A-Za-z0-9_]*)+", os.environ["CHECK_PACKAGE"])
-          u=urlparse(os.environ["CHECK_URL"]); assert u.scheme == "https" and u.netloc
-          assert re.fullmatch(r"d+.d+(?:.d+)?", os.environ["CHECK_VERSION"])
+          pkg=os.environ["CHECK_PACKAGE"]
+          parts=pkg.split(".")
+          assert len(parts) >= 2 and all(p and p[0].isalpha() and all(c.isalnum() or c == "_" for c in p) for p in parts)
+          u=urlparse(os.environ["CHECK_URL"])
+          assert u.scheme == "https" and u.netloc
+          version=os.environ["CHECK_VERSION"].split(".")
+          assert 2 <= len(version) <= 3 and all(x.isdigit() for x in version)
           assert os.environ["CHECK_CODE"].isdigit() and int(os.environ["CHECK_CODE"]) > 0
           PY
+
       - name: Render template
         run: |
           python3 scripts/render_template.py
@@ -63,28 +77,32 @@ jobs:
             python3 - <<'PY'
           import os
           from urllib.parse import urlparse
-          u=urlparse(os.environ.get("ICON_URL",""))
+          u=urlparse(os.environ["ICON_URL"])
           assert u.scheme == "https" and u.netloc
           PY
           fi
         env:
           ICON_URL: ${{ github.event.inputs.icon_url || '' }}
+
       - name: Download icon
         if: ${{ github.event.inputs.icon_url != '' }}
         run: |
           mkdir -p android-template/app/src/main/res/drawable-nodpi
           curl --fail --location --silent --show-error "${{ github.event.inputs.icon_url }}" -o android-template/app/src/main/res/drawable-nodpi/app_icon.png
+
       - name: Build APK and AAB
         working-directory: android-template
         run: |
           chmod +x gradlew
           ./gradlew clean assembleDebug bundleRelease --no-daemon --stacktrace
+
       - name: Checksums
         run: |
           mkdir -p artifacts
           cp android-template/app/build/outputs/apk/debug/*.apk artifacts/
           cp android-template/app/build/outputs/bundle/release/*.aab artifacts/
           sha256sum artifacts/* > artifacts/SHA256SUMS.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: webview-build-${{ github.run_number }}
